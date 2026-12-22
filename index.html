@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ArbScope Ultra 2.0</title>
+<style>
+:root{color-scheme:dark;--bg:#090d16;--panel:#111827;--line:#263247;--muted:#91a0b8;--green:#36d399;--red:#fb7185;--blue:#7aa2ff}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(145deg,#080c14,#101a2b);color:#edf3ff;font:15px system-ui,Arial}
+main{max-width:1120px;margin:auto;padding:22px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:25px;margin:0}.sub{color:var(--muted);margin-top:5px}.pill{border:1px solid #245a4b;color:var(--green);padding:6px 10px;border-radius:20px;font-size:12px}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:22px 0}.card,.panel{background:#111827eF;border:1px solid var(--line);border-radius:15px;padding:16px}
+.k{color:var(--muted);font-size:12px}.v{font-size:25px;font-weight:700;margin-top:5px}.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+button{background:#315ee8;color:white;border:0;border-radius:10px;padding:11px 16px;font-weight:650;cursor:pointer}button:disabled{opacity:.5}
+input{background:#0b1220;color:white;border:1px solid var(--line);padding:10px;border-radius:9px;width:100px}
+table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}th,td{text-align:left;padding:11px 8px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:600}
+.good{color:var(--green);font-weight:700}.bad{color:var(--red)}.muted{color:var(--muted)}.exgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:9px;margin-top:12px}
+.ex{background:#0c1422;border:1px solid var(--line);padding:12px;border-radius:10px}.status{font-size:12px;margin-top:5px}
+.note{color:var(--muted);font-size:12px;line-height:1.6;margin-top:15px}.empty{padding:28px;text-align:center;color:var(--muted)}
+@media(max-width:700px){main{padding:14px}.cards{grid-template-columns:1fr}.exgrid{grid-template-columns:repeat(2,1fr)}table{font-size:11px}th,td{padding:8px 5px}.hide{display:none}}
+</style></head>
+<body><main>
+<div class="top"><div><h1>ArbScope Ultra 2.0</h1><div class="sub">Spot triangular arbitrage · Live public order books</div></div><span class="pill">NO LEVERAGE · SCANNER ONLY</span></div>
+<div class="cards">
+<div class="card"><div class="k">Starting capital (USD)</div><div class="v" id="capital">$100.00</div></div>
+<div class="card"><div class="k">Profitable routes found</div><div class="v" id="count">—</div></div>
+<div class="card"><div class="k">Best estimated net profit</div><div class="v good" id="best">$—</div></div>
+</div>
+<div class="panel">
+<div class="controls"><label class="muted">Minimum net profit $ <input id="min" type="number" min="0" step=".05" value=".50"></label><button id="scan">Scan exchanges</button><span id="updated" class="muted">Not scanned yet</span></div>
+<div class="exgrid" id="exchanges"></div>
+</div>
+<div class="panel" style="margin-top:14px"><div class="top"><strong>Profitable routes only</strong><span class="muted" id="subtitle">Waiting for scan</span></div>
+<div style="overflow-x:auto"><table><thead><tr><th>Exchange</th><th>Route</th><th class="hide">Pairs</th><th>Net profit</th><th>Net %</th></tr></thead><tbody id="rows"><tr><td colspan="5" class="empty">Press Scan exchanges to begin.</td></tr></tbody></table></div></div>
+<p class="note">Important: this is a research scanner, not an execution bot. It uses public order books and exchange fee estimates; actual account fees, precision, minimum order sizes, latency, market impact and partial fills can change results. It samples a capped number of cycles per exchange to respect public API limits. Zero opportunities means none passed the selected filter in the sampled live books—not that a profitable route is guaranteed to exist.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function money(n){return '$'+Number(n).toFixed(4)}
+async function scan(){
+ const btn=$('scan');btn.disabled=true;btn.textContent='Scanning…';$('updated').textContent='Fetching markets and order books…';
+ $('rows').innerHTML='<tr><td colspan="5" class="empty">Scanning live markets. This may take up to a minute.</td></tr>';
+ try{
+  const min=Math.max(0,Number($('min').value)||0);
+  const r=await fetch('/api/scan?min='+min,{cache:'no-store'});if(!r.ok)throw new Error('API returned '+r.status);
+  const data=await r.json();const all=data.opportunities||[];
+  $('capital').textContent=money(data.capitalUsd);$('count').textContent=all.length;$('best').textContent=all.length?money(all[0].profitUsd):'$0.0000';
+  $('subtitle').textContent=all.length+' route(s) above '+money(data.minNetProfitUsd);
+  $('updated').textContent='Updated '+new Date(data.generatedAt).toLocaleTimeString();
+  $('exchanges').innerHTML=(data.exchanges||[]).map(x=>`<div class="ex"><b>${x.exchange.toUpperCase()}</b><div class="status ${x.status==='ok'?'good':'bad'}">${x.status==='ok'?'Connected · '+x.markets+' markets':x.status==='unsupported'?'Not supported':(x.reason||'Error')}</div><div class="status muted">${x.cyclesFound??0} cycles · ${x.booksLoaded??0} books</div></div>`).join('');
+  $('rows').innerHTML=all.length?all.map(x=>`<tr><td>${x.exchange}</td><td>${x.route}</td><td class="hide">${x.pairs.join('<br>')}</td><td class="good">${money(x.profitUsd)}</td><td class="good">${x.profitPct.toFixed(3)}%</td></tr>`).join(''):'<tr><td colspan="5" class="empty">No route passed the net-profit filter. Try a lower threshold for research; never lower it just to force a result.</td></tr>';
+ }catch(e){$('updated').textContent='Scan failed: '+e.message;$('rows').innerHTML=`<tr><td colspan="5" class="empty bad">${e.message}. Check Vercel function logs and deployment.</td></tr>`}
+ finally{btn.disabled=false;btn.textContent='Scan exchanges'}
+}
+$('scan').addEventListener('click',scan);
+</script></body></html>
